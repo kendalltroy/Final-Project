@@ -1,7 +1,10 @@
+# SSL + ENV SETUP 
+# Disables SSL verification (needed in some environments for NLTK downloads)
 import ssl
 import os
 ssl._create_default_https_context = ssl._create_unverified_context
 
+# ── LIBRARIES ────────────────────────────────────────────────────────────────
 import warnings
 import numpy as np
 import pandas as pd
@@ -11,6 +14,8 @@ from matplotlib.patches import Patch
 import matplotlib.lines as mlines
 from scipy import stats
 import seaborn as sns
+
+# NLTK libraries for text analysis of summary output
 import nltk
 from nltk.tokenize import word_tokenize, sent_tokenize
 from nltk.corpus import stopwords
@@ -24,6 +29,7 @@ for pkg in ["punkt", "punkt_tab", "stopwords", "vader_lexicon"]:
     nltk.download(pkg, quiet=True)
 
 # ── 0. FILE PATHS ──────────────────────────────────────────────────────────────
+# Uses script location to build relative paths (portable across machines)
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "csv files")
 
 FILES = {
@@ -48,13 +54,23 @@ COLORS = {
 def load_cdc_csv(path):
     """Read a CDC-formatted CSV (2-row header, trailing attribution row)."""
     df = pd.read_csv(path, skiprows=2)
+    
+     # Drop non-data rows (CDC files often have footnotes at bottom)
     df = df[pd.to_numeric(df.iloc[:, 0], errors="coerce").notna()].copy()
+    
+     # Clean column names
     df.columns = [c.strip().rstrip(",") for c in df.columns]
+    
+      # Remove unnamed junk columns
     df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
+    
     df["Year"] = df["Year"].astype(int)
     return df
 
 def style_ax(ax, title="", xlabel="", ylabel="", pct_fmt=True):
+    """
+    Standardizes plot appearance across all figures
+    """
     ax.set_title(title, fontsize=12, fontweight="bold", pad=10)
     ax.set_xlabel(xlabel, fontsize=10)
     ax.set_ylabel(ylabel, fontsize=10)
@@ -65,6 +81,9 @@ def style_ax(ax, title="", xlabel="", ylabel="", pct_fmt=True):
     return ax
 
 def add_ci(ax, df, year_col, lo_col, hi_col, color):
+    """
+    Adds confidence interval shading to a plot
+    """
     ax.fill_between(df[year_col], df[lo_col], df[hi_col], alpha=0.15, color=color)
 
 
@@ -78,11 +97,17 @@ print("Datasets loaded successfully.\n")
 
 
 # ── 3. Q1 – NATIONAL TREND OVER TIME ──────────────────────────────────────────
+# Extract core variables
 years = nat["Year"].values
 total = nat["Total - Percentage"].values
 
+# Linear regression for long-term trend
 slope, intercept, r, p, _ = stats.linregress(years, total)
+
+# Short-term trend (last 6 years)
 recent_slope = stats.linregress(years[-6:], total[-6:])[0]
+
+# Identify peak prevalence year
 peak_idx = np.argmax(total)
 
 fig1, axes1 = plt.subplots(2, 1, figsize=(12, 9))
@@ -301,6 +326,16 @@ age_cols = {
 edu_labels = list(edu_cols.keys())
 age_labels  = list(age_cols.keys())
 
+"""
+This section builds a derived metric:
+interaction = (education rate / national rate) * age rate
+
+Interpretation:
+- Normalizes education group vs national baseline
+- Scales by age group burden
+- Highlights compounded risk groups
+"""
+
 slope_matrix = pd.DataFrame(index=edu_labels, columns=age_labels, dtype=float)
 
 for edu_lbl, edu_col in edu_cols.items():
@@ -346,6 +381,18 @@ print("Saved fig6_seaborn_heatmap.png")
 
 
 # ── 9. FINAL SUMMARY ──────────────────────────────────────────────────────────
+
+"""
+This section treats written summary as data.
+
+Pipeline:
+1. Sentence tokenization → structure
+2. Word tokenization → vocabulary
+3. Stopword removal → signal extraction
+4. Frequency counts → key themes
+5. Sentiment analysis → tone classification
+"""
+
 print("\n" + "=" * 60)
 print("FINAL SUMMARY")
 print("=" * 60)
